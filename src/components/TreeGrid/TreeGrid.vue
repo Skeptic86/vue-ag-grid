@@ -55,26 +55,29 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import './TreeGrid.styles.css'
 import { AgGridVue } from 'ag-grid-vue3'
 import 'ag-grid-community/styles/ag-grid.css'
 import 'ag-grid-community/styles/ag-theme-alpine.css'
-import type { ColDef, GridReadyEvent, GridApi, GridOptions } from 'ag-grid-community'
-import { TreeStore, type TreeItem } from '../types/TreeStore.type'
+import type { ColDef, GridOptions } from 'ag-grid-community'
+import { TreeStore, type TreeItem } from '../../types/TreeStore/TreeStore.type'
 
 // Импортируем модули AgGrid Enterprise
 import 'ag-grid-enterprise'
+import { useTreeGrid } from '@/hooks/useTreeGrid'
+import { ref } from 'vue'
+import CategoryCell from '../CategoryCell/CategoryCell.vue'
 
 // Исходные данные
 const initialItems: TreeItem[] = [
-  { id: 1, parent: null, label: 'Айтем 1' },
-  { id: '91064cee', parent: 1, label: 'Айтем 2' },
-  { id: 3, parent: 1, label: 'Айтем 3' },
-  { id: 4, parent: '91064cee', label: 'Айтем 4' },
-  { id: 5, parent: '91064cee', label: 'Айтем 5' },
-  { id: 6, parent: '91064cee', label: 'Айтем 6' },
-  { id: 7, parent: 4, label: 'Айтем 7' },
-  { id: 8, parent: 4, label: 'Айтем 8' },
+  { id: 1, parent: null, label: 'Группа A' },
+  { id: '91064cee', parent: 1, label: 'Группа B' },
+  { id: 3, parent: 1, label: 'Элемент A' },
+  { id: 4, parent: '91064cee', label: 'Группа C' },
+  { id: 5, parent: '91064cee', label: 'Элемент B' },
+  { id: 6, parent: '91064cee', label: 'Элемент C' },
+  { id: 7, parent: 4, label: 'Элемент D' },
+  { id: 8, parent: 4, label: 'Элемент E' },
 ]
 
 const getDataPath = (data: TreeItem) => {
@@ -91,30 +94,17 @@ const getDataPath = (data: TreeItem) => {
 
 const gridOptions = ref<GridOptions>({
   rowModelType: 'clientSide',
-  columnDefs: [],
-  getDataPath,
-  defaultColDef: {
-    flex: 1,
-    resizable: true,
-    sortable: true,
-  },
-  autoGroupColumnDef: {
-    headerName: 'Дерево элементов',
-    minWidth: 300,
-    cellRendererParams: {
-      suppressCount: true,
-    },
-  },
   treeData: true,
   animateRows: true,
   groupDefaultExpanded: 1,
   suppressRowClickSelection: true,
+  getDataPath,
+  getRowId: (params) => String(params.data.id),
 })
 
 // Инициализация TreeStore
 const treeStore = new TreeStore(initialItems)
-const rowData = ref<TreeItem[]>(treeStore.getAll())
-const gridApi = ref<GridApi | null>(null)
+const { rowData, refreshGrid } = useTreeGrid(treeStore)
 const showModal = ref(false)
 const modalMode = ref<'add' | 'edit'>('add')
 const selectedItemId = ref<string | number | null>(null)
@@ -128,7 +118,7 @@ const formData = ref<TreeItem>({
 // Определение колонок
 const columnDefs = ref<ColDef[]>([
   {
-    headerName: '№ п/п',
+    headerName: '№',
     valueGetter: 'node.rowIndex + 1',
     width: 80,
     pinned: 'left',
@@ -139,7 +129,7 @@ const columnDefs = ref<ColDef[]>([
     headerName: 'ID',
     width: 150,
     sortable: true,
-    filter: true,
+    valueFormatter: (p) => String(p.value ?? ''),
   },
   {
     field: 'label',
@@ -150,24 +140,11 @@ const columnDefs = ref<ColDef[]>([
   },
   {
     headerName: 'Категория',
-    width: 140,
-    valueGetter: (params) => {
-      if (!params.data) return ''
-      return treeStore.isGroup(params.data.id) ? 'Группа' : 'Элемент'
-    },
+    cellRenderer: CategoryCell,
     // eslint-disable-next-line
-    cellRenderer: (params: any) => {
-      const span = document.createElement('span')
-      const isGroup = treeStore.isGroup(params.data.id)
-
-      span.textContent = isGroup ? 'Группа' : 'Элемент'
-      span.style.padding = '2px 8px'
-      span.style.borderRadius = '8px'
-      span.style.background = isGroup ? '#e6f4ff' : '#f6ffed'
-      span.style.color = isGroup ? '#1677ff' : '#389e0d'
-
-      return span
-    },
+    cellRendererParams: (params: any) => ({
+      isGroup: treeStore.isGroup(params.data.id),
+    }),
   },
   {
     headerName: 'Действия',
@@ -195,8 +172,6 @@ const columnDefs = ref<ColDef[]>([
   },
 ])
 
-// Конфигурация группировки
-
 const autoGroupColumnDef = ref<ColDef>({
   headerName: 'Дерево элементов',
   minWidth: 300,
@@ -211,21 +186,7 @@ const defaultColDef = ref<ColDef>({
   sortable: true,
 })
 
-// Обработчик готовности грида
-const onGridReady = (params: GridReadyEvent) => {
-  gridApi.value = params.api
-  params.api.sizeColumnsToFit()
-}
-
 // Обновление данных в гриде
-const refreshGrid = () => {
-  rowData.value = [...treeStore.getAll()]
-
-  nextTick(() => {
-    gridApi.value?.refreshClientSideRowModel('group')
-    gridApi.value?.refreshCells({ force: true })
-  })
-}
 
 // Добавление нового элемента
 const addNewItem = () => {
@@ -255,13 +216,11 @@ const editItem = (id: string | number) => {
 
 // Удаление элемента
 const deleteItem = (id: string | number) => {
-  if (confirm('Удалить элемент и все его дочерние элементы?')) {
-    try {
-      treeStore.removeItem(id)
-      refreshGrid()
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Ошибка удаления')
-    }
+  try {
+    treeStore.removeItem(id)
+    refreshGrid()
+  } catch (error) {
+    alert(error instanceof Error ? error.message : 'Ошибка удаления')
   }
 }
 
@@ -287,98 +246,3 @@ const handleSubmit = () => {
   }
 }
 </script>
-
-<style scoped>
-.tree-grid-container {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: 20px;
-}
-
-.controls {
-  margin-bottom: 20px;
-  display: flex;
-  gap: 10px;
-}
-
-.grid-container {
-  flex: 1;
-  min-height: 800px;
-}
-
-.btn {
-  padding: 8px 16px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.btn-primary {
-  background-color: #007bff;
-  color: white;
-}
-
-.btn-secondary {
-  background-color: #6c757d;
-  color: white;
-}
-
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  margin: 0 5px;
-  font-size: 16px;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal {
-  background: white;
-  padding: 24px;
-  border-radius: 8px;
-  min-width: 400px;
-}
-
-.form-group {
-  margin-bottom: 16px;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 8px;
-  font-weight: bold;
-}
-
-.form-group input,
-.form-group select {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 24px;
-}
-
-.action-buttons {
-  display: flex;
-  gap: 8px;
-}
-</style>

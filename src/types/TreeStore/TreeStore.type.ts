@@ -1,11 +1,9 @@
-// types.ts
 export interface TreeItem {
   id: string | number
   parent: string | number | null
   label: string
 }
 
-// TreeStore.ts
 export class TreeStore {
   private items: TreeItem[]
   private itemsMap: Map<string | number, TreeItem>

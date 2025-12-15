@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import TreeGrid from './components/TreeGrid.vue'
+import TreeGrid from './components/TreeGrid/TreeGrid.vue'
 </script>
 
 <style>
